@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Bilderrahmen">
+<meta name="theme-color" content="#000000">
+<title>Bilderrahmen</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  #stage { position: fixed; top: 0; left: 0; right: 0; bottom: 0; cursor: none; }
+  .slide { position: absolute; top: 0; left: 0; right: 0; bottom: 0; opacity: 0; overflow: hidden;
+    transition: opacity 2s ease-in-out; }
+  .slide.show { opacity: 1; }
+  .slide img, .slide video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+  .slide .bg { object-fit: cover; -webkit-filter: blur(28px) brightness(0.45); filter: blur(28px) brightness(0.45);
+    transform: scale(1.15); }
+  .slide .fg { object-fit: contain; }
+  .fit-cover .slide .fg { object-fit: cover; }
+  .slide.zoom .fg { -webkit-animation: kb var(--kb, 34s) linear forwards; animation: kb var(--kb, 34s) linear forwards; }
+  @-webkit-keyframes kb { from { -webkit-transform: scale(1); } to { -webkit-transform: scale(1.06); } }
+  @keyframes kb { from { transform: scale(1); } to { transform: scale(1.06); } }
+
+  #info { position: fixed; right: 3.5vw; bottom: 3vh; text-align: right; color: #fff; pointer-events: none;
+    text-shadow: 0 1px 4px rgba(0,0,0,.8), 0 0 18px rgba(0,0,0,.5); line-height: 1.15; z-index: 5; }
+  #clock { font-size: 7vmin; font-weight: 200; letter-spacing: .02em; }
+  #date { font-size: 2.4vmin; opacity: .85; }
+  #weather { font-size: 2.6vmin; opacity: .9; margin-top: .4em; }
+
+  #dim { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgb(25, 10, 0);
+    opacity: 0; transition: opacity 90s linear; pointer-events: none; z-index: 8; }
+  #off { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: #000; opacity: 0;
+    transition: opacity 20s linear; pointer-events: none; z-index: 9; }
+  #msg { position: fixed; left: 0; right: 0; top: 40%; text-align: center; color: #999; pointer-events: none;
+    font-size: 2.8vmin; z-index: 10; display: none; padding: 0 8vw; line-height: 1.5; }
+
+  /* Einrichtung */
+  #panel { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 20; background: rgba(15,15,18,.97);
+    color: #eee; display: none; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  #panel .wrap { max-width: 900px; margin: 0 auto; padding: 28px 28px 60px; }
+  #panel h1 { font-size: 26px; font-weight: 600; margin: 0 0 4px; }
+  #panel h2 { font-size: 17px; font-weight: 600; margin: 28px 0 10px; color: #bbb; }
+  #panel p { margin: 6px 0; color: #aaa; font-size: 15px; line-height: 1.45; }
+  .btn { display: inline-block; font-size: 17px; padding: 12px 20px; margin: 6px 8px 6px 0; border-radius: 10px;
+    border: 0; background: #2f7d4f; color: #fff; font-family: inherit; }
+  .btn.grau { background: #444; } .btn.rot { background: #8a2f2f; }
+  .btn.klein { font-size: 15px; padding: 8px 14px; }
+  #heute { background: #222; border-radius: 10px; padding: 12px 16px; font-size: 15px; color: #ddd; line-height: 1.6; }
+  #status { color: #8fd19e; min-height: 1.4em; }
+  #thumbs { display: flex; flex-wrap: wrap; margin: 0 -5px; }
+  .th { position: relative; width: 120px; height: 90px; margin: 5px; border-radius: 6px; overflow: hidden; background: #333; }
+  .th img { width: 100%; height: 100%; object-fit: cover; }
+  .th button { position: absolute; top: 4px; right: 4px; width: 30px; height: 30px; border-radius: 15px; border: 0;
+    background: rgba(0,0,0,.65); color: #fff; font-size: 18px; line-height: 30px; padding: 0; }
+  #datei { display: none; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="info"><div id="clock"></div><div id="date"></div><div id="weather"></div></div>
+<div id="dim"></div>
+<div id="off"></div>
+<div id="msg"></div>
+
+<div id="panel"><div class="wrap">
+  <h1>Bilderrahmen – Einrichtung</h1>
+  <p>Diese Seite öffnet sich, wenn man 2 Sekunden auf das Bild drückt.</p>
+
+  <h2>Heute</h2>
+  <div id="heute"></div>
+
+  <h2>Fotos auf diesem iPad</h2>
+  <p>Fotos werden verkleinert und nur auf diesem iPad gespeichert. Es wird nichts ins Internet hochgeladen.</p>
+  <button class="btn" id="hinzu">+ Fotos hinzufügen</button>
+  <button class="btn rot klein" id="alleweg">Alle löschen</button>
+  <input type="file" id="datei" accept="image/*" multiple>
+  <p id="status"></p>
+  <div id="thumbs"></div>
+
+  <h2>Vorschau</h2>
+  <button class="btn grau klein" data-v="hell">Hell</button>
+  <button class="btn grau klein" data-v="gedimmt">Gedimmt</button>
+  <button class="btn grau klein" data-v="aus">Aus</button>
+  <button class="btn grau klein" data-v="">Zeitplan (normal)</button>
+
+  <p style="margin-top:30px"><button class="btn" id="zu">Fertig – Diashow starten</button></p>
+</div></div>
+
+<script>
+/* =====================================================================
+   EINSTELLUNGEN – nur hier etwas ändern
+   ===================================================================== */
+var CONFIG = {
+  anzeigedauer: 30,          // Sekunden pro Foto
+  zufall: true,              // zufällige Reihenfolge
+  darstellung: "unschaerfe", // "unschaerfe" (ganzes Foto + unscharfer Rand) oder "fuellen"
+  zoom: true,                // langsames Hineinzoomen
+
+  // Ort: Darmstadt, Mathildenhöhe (für Sonnenuntergang und Wetter)
+  ort: { breite: 49.876, laenge: 8.666 },
+
+  zeiten: {
+    an: "09:00",
+    aus: "21:00",            // normale Abende
+    ausLang: "23:00",        // Abende vor freien Tagen (Fr, Sa, vor Feiertagen, in den Ferien)
+    dimmen: "sonne",         // "sonne" = ab Sonnenuntergang, oder feste Zeit wie "19:00"
+    dimmenVersatz: 0         // Minuten nach Sonnenuntergang (negativ = vorher)
+  },
+  dimmstaerke: 0.5,          // 0 = keine Dimmung, 1 = schwarz
+
+  // Hessische Schulferien (erster und letzter Ferientag), Quelle: Hessisches Kultusministerium
+  ferien: [
+    ["2026-10-05", "2026-10-17"], ["2026-12-23", "2027-01-12"], ["2027-03-22", "2027-04-02"],
+    ["2027-06-28", "2027-08-06"], ["2027-10-04", "2027-10-16"], ["2027-12-23", "2028-01-11"],
+    ["2028-04-03", "2028-04-14"], ["2028-07-03", "2028-08-11"], ["2028-10-09", "2028-10-20"],
+    ["2028-12-27", "2029-01-12"]
+  ],
+  feiertage: true,           // hessische Feiertage automatisch berücksichtigen
+
+  uhr: true,
+  wetter: true,
+
+  // Später mit NAS: Ordner mit Fotos (relativ zu dieser Datei). Wird zusätzlich genutzt, falls vorhanden.
+  ordner: "fotos/"
+};
+/* ===================================================================== */
+
+(function () {
+  "use strict";
+  var IMG = /\.(jpe?g|png|webp|gif)$/i, VID = /\.(mp4|m4v|mov)$/i;
+  var params = {};
+  location.search.replace(/[?&]([^=&]+)=?([^&]*)/g, function (_, k, v) { params[k] = decodeURIComponent(v); });
+  if (params.schnell) CONFIG.anzeigedauer = 6;
+  var vorschau = params.modus || "";
+
+  var $ = function (id) { return document.getElementById(id); };
+  var stage = $("stage"), msgEl = $("msg");
+  if (CONFIG.darstellung === "fuellen") document.body.className = "fit-cover";
+
+  var liste = [], queue = [], current = null, timer = null, mode = null, lastChange = Date.now();
+  var panelOffen = false;
+
+  function msg(t) { msgEl.innerHTML = t || ""; msgEl.style.display = t ? "block" : "none"; }
+  function mins(s) { var p = s.split(":"); return (+p[0]) * 60 + (+p[1]); }
+  function hhmm(m) { m = Math.round(m); return ("0" + Math.floor(m / 60)).slice(-2) + ":" + ("0" + (m % 60)).slice(-2); }
+  function ymd(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+
+  /* =================== Kalender: Sonne, Feiertage, Ferien =================== */
+  function sonnenuntergang(date) {
+    var lat = CONFIG.ort.breite, lng = CONFIG.ort.laenge, rad = Math.PI / 180;
+    var d0 = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12);
+    var N = Math.round((d0 - new Date(date.getFullYear(), 0, 1, 12)) / 864e5) + 1;
+    var g = 2 * Math.PI / 365 * (N - 1);
+    var eqt = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+    var decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) +
+      0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+    var ha = Math.acos(Math.cos(90.833 * rad) / (Math.cos(lat * rad) * Math.cos(decl)) - Math.tan(lat * rad) * Math.tan(decl)) / rad;
+    return 720 - 4 * (lng - ha) - eqt - d0.getTimezoneOffset();
+  }
+
+  var feiertagCache = {};
+  function feiertage(y) {
+    if (feiertagCache[y]) return feiertagCache[y];
+    var a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4,
+      f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30,
+      i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
+      mon = Math.floor((h + l - 7 * m + 114) / 31), tag = ((h + l - 7 * m + 114) % 31) + 1;
+    var ostern = new Date(y, mon - 1, tag);
+    function plus(n) { var x = new Date(ostern); x.setDate(x.getDate() + n); return ymd(x); }
+    var set = {};
+    [y + "-01-01", plus(-2), plus(1), y + "-05-01", plus(39), plus(50), plus(60), y + "-10-03", y + "-12-25", y + "-12-26"]
+      .forEach(function (s) { set[s] = 1; });
+    return (feiertagCache[y] = set);
+  }
+  function inFerien(s) {
+    for (var i = 0; i < CONFIG.ferien.length; i++) if (s >= CONFIG.ferien[i][0] && s <= CONFIG.ferien[i][1]) return true;
+    return false;
+  }
+  function freierTag(d) {
+    var s = ymd(d), wd = d.getDay();
+    return wd === 0 || wd === 6 || inFerien(s) || (CONFIG.feiertage && !!feiertage(d.getFullYear())[s]);
+  }
+  function tagesplan(d) {
+    var morgen = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12);
+    var lang = freierTag(morgen);
+    var z = CONFIG.zeiten, aus = mins(lang ? z.ausLang : z.aus);
+    var dim = z.dimmen === "sonne" ? sonnenuntergang(d) + (z.dimmenVersatz || 0) : (z.dimmen ? mins(z.dimmen) : 9999);
+    return { an: mins(z.an), aus: aus, dimmen: dim, lang: lang };
+  }
+
+  /* =================== Speicher auf dem iPad (IndexedDB) =================== */
+  var dbP = null;
+  function db() {
+    if (dbP) return dbP;
+    dbP = new Promise(function (res, rej) {
+      if (!window.indexedDB) return rej("kein IndexedDB");
+      var r = indexedDB.open("bilderrahmen", 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore("fotos", { keyPath: "id" }); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { rej(r.error); };
+    });
+    return dbP;
+  }
+  function tx(mode, fn) {
+    return db().then(function (d) {
+      return new Promise(function (res, rej) {
+        var t = d.transaction("fotos", mode), st = t.objectStore("fotos"), out = fn(st);
+        t.oncomplete = function () { res(out && out.result !== undefined ? out.result : out); };
+        t.onerror = function () { rej(t.error); };
+        t.onabort = function () { rej(t.error || "abgebrochen"); };
+      });
+    });
+  }
+  function alleFotos() {
+    return db().then(function (d) {
+      return new Promise(function (res) {
+        var out = [], t = d.transaction("fotos", "readonly"), r = t.objectStore("fotos").openCursor();
+        r.onsuccess = function () {
+          var c = r.result;
+          if (c) { out.push({ id: c.value.id, thumb: c.value.thumb, type: c.value.type }); c.continue(); }
+          else res(out);
+        };
+        r.onerror = function () { res([]); };
+      });
+    }).catch(function () { return []; });
+  }
+  function fotoDaten(id) { return tx("readonly", function (st) { return st.get(id); }); }
+
+  function bildLaden(file) {
+    return new Promise(function (res, rej) {
+      var url = URL.createObjectURL(file), im = new Image();
+      im.onload = function () { res({ im: im, url: url }); };
+      im.onerror = function () { URL.revokeObjectURL(url); rej("unlesbar"); };
+      im.src = url;
+    });
+  }
+  function verkleinern(im, max, q) {
+    var w = im.naturalWidth, h = im.naturalHeight, s = Math.min(1, max / Math.max(w, h));
+    var c = document.createElement("canvas");
+    c.width = Math.round(w * s); c.height = Math.round(h * s);
+    c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+    return new Promise(function (res) {
+      c.toBlob(function (b) {
+        var fr = new FileReader();
+        fr.onload = function () { c.width = c.height = 0; res(fr.result); };
+        fr.readAsArrayBuffer(b);
+      }, "image/jpeg", q);
+    });
+  }
+  function importieren(files) {
+    var arr = Array.prototype.slice.call(files), ok = 0, i = 0;
+    function next() {
+      if (i >= arr.length) {
+        status(ok + " Foto(s) hinzugefügt." + (ok < arr.length ? " " + (arr.length - ok) + " konnten nicht gelesen werden." : ""));
+        return aktualisiereListe().then(zeigeThumbs);
+      }
+      var f = arr[i++];
+      status("Foto " + i + " von " + arr.length + " wird übernommen …");
+      return bildLaden(f).then(function (r) {
+        return verkleinern(r.im, 2048, 0.86).then(function (gross) {
+          return verkleinern(r.im, 240, 0.7).then(function (klein) {
+            URL.revokeObjectURL(r.url);
+            var id = Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+            return tx("readwrite", function (st) { st.put({ id: id, type: "image/jpeg", data: gross, thumb: klein, name: f.name }); });
+          });
+        });
+      }).then(function () { ok++; }, function () {}).then(next);
+    }
+    return next();
+  }
+
+  /* =================== Fotoliste =================== */
+  function ordnerListe() {
+    var base = CONFIG.ordner;
+    if (!base || location.protocol === "file:") return Promise.resolve([]);
+    function abs(u) { return new URL(u, new URL(base, location.href)).href; }
+    return fetch(base + "photos.json?t=" + Date.now()).then(function (r) {
+      if (!r.ok) throw 0;
+      return r.json();
+    }).then(function (arr) {
+      return arr.map(function (n) { return abs(encodeURI(n).replace(/#/g, "%23")); });
+    }).catch(function () { return []; }).then(function (arr) {
+      return arr.filter(function (u) { var p = u.split("?")[0]; return IMG.test(p) || VID.test(p); })
+        .map(function (u) { return { key: "u:" + u, src: u, vid: VID.test(u.split("?")[0]) }; });
+    });
+  }
+  function aktualisiereListe() {
+    return Promise.all([alleFotos(), ordnerListe()]).then(function (r) {
+      var neu = r[0].map(function (f) { return { key: "l:" + f.id, id: f.id }; }).concat(r[1]);
+      var a = neu.map(function (x) { return x.key; }).join("|"), b = liste.map(function (x) { return x.key; }).join("|");
+      if (a !== b) { liste = neu; queue = []; }
+      if (!liste.length) msg("Noch keine Fotos.<br>2 Sekunden auf den Bildschirm drücken, um Fotos hinzuzufügen.");
+      else msg("");
+      if (liste.length && !current && mode && mode !== "aus" && !panelOffen) zeige();
+      return r[0];
+    });
+  }
+  function naechstes() {
+    if (!queue.length) {
+      queue = liste.slice();
+      if (CONFIG.zufall) {
+        for (var i = queue.length - 1; i > 0; i--) {
+          var j = Math.floor(Math.random() * (i + 1)), t = queue[i]; queue[i] = queue[j]; queue[j] = t;
+        }
+        if (queue.length > 1 && current && queue[0].key === current.key) queue.push(queue.shift());
+      }
+    }
+    return queue.shift();
+  }
+
+  /* =================== Diashow =================== */
+  function quelle(item) {
+    if (!item.id) return Promise.resolve({ src: item.src, vid: item.vid, blob: false });
+    return fotoDaten(item.id).then(function (rec) {
+      if (!rec) throw "weg";
+      return { src: URL.createObjectURL(new Blob([rec.data], { type: rec.type })), vid: false, blob: true };
+    });
+  }
+
+  function zeige() {
+    clearTimeout(timer);
+    if (mode === "aus" || !liste.length || panelOffen) return;
+    var item = naechstes();
+    quelle(item).then(function (q) {
+      var slide = document.createElement("div"), fertig = false;
+      slide.className = "slide";
+      var info = { el: slide, key: item.key, blobs: q.blob ? [q.src] : [] };
+      function ok() { if (!fertig) { fertig = true; einblenden(info, q.vid); } }
+      function fehler() { if (!fertig) { fertig = true; aufraeumen(info); timer = setTimeout(zeige, 800); } }
+      if (q.vid) {
+        var v = document.createElement("video");
+        v.className = "fg"; v.muted = true; v.setAttribute("muted", ""); v.setAttribute("playsinline", ""); v.playsInline = true;
+        v.preload = "auto";
+        v.addEventListener("canplay", ok); v.addEventListener("error", fehler);
+        v.src = q.src; slide.appendChild(v);
+        setTimeout(fehler, 15000);
+      } else {
+        var fg = new Image();
+        fg.className = "fg";
+        fg.onload = function () {
+          if (CONFIG.darstellung !== "fuellen") {
+            var bg = new Image(); bg.className = "bg"; bg.src = q.src; slide.insertBefore(bg, fg);
+          }
+          (fg.decode ? fg.decode() : Promise.resolve()).then(ok, ok);
+        };
+        fg.onerror = fehler;
+        fg.src = q.src; slide.appendChild(fg);
+      }
+    }).catch(function () { timer = setTimeout(zeige, 800); });
+  }
+
+  function einblenden(info, vid) {
+    if (mode === "aus" || panelOffen) { aufraeumen(info); return; }
+    var slide = info.el;
+    if (CONFIG.zoom && !vid) { slide.style.setProperty("--kb", (CONFIG.anzeigedauer + 4) + "s"); slide.className += " zoom"; }
+    stage.appendChild(slide);
+    void slide.offsetWidth;
+    slide.className += " show";
+    var alt = current;
+    current = info;
+    lastChange = Date.now();
+    if (alt) setTimeout(function () { aufraeumen(alt); }, 2500);
+    clearTimeout(timer);
+    if (vid) {
+      var v = slide.querySelector("video"), p = v.play();
+      if (p && p.catch) p.catch(function () {});
+      timer = setTimeout(zeige, Math.max(CONFIG.anzeigedauer, 60) * 1000);
+      v.addEventListener("ended", function () { if (current === info) zeige(); });
+    } else {
+      timer = setTimeout(zeige, CONFIG.anzeigedauer * 1000);
+    }
+  }
+
+  function aufraeumen(info) {
+    var el = info.el, media = el.querySelectorAll("img,video");
+    for (var i = 0; i < media.length; i++) {
+      if (media[i].tagName === "VIDEO") { media[i].pause(); media[i].removeAttribute("src"); media[i].load(); }
+      else media[i].removeAttribute("src");
+    }
+    info.blobs.forEach(function (u) { URL.revokeObjectURL(u); });
+    info.blobs = [];
+    if (el.parentNode) el.parentNode.removeChild(el);
+  }
+
+  /* =================== Zeitplan =================== */
+  function sollModus(d) {
+    if (vorschau === "hell" || vorschau === "gedimmt" || vorschau === "aus") return vorschau;
+    var p = tagesplan(d), t = d.getHours() * 60 + d.getMinutes();
+    if (t < p.an || t >= p.aus) return "aus";
+    return t >= p.dimmen ? "gedimmt" : "hell";
+  }
+  function pruefeZeitplan() {
+    var neu = sollModus(new Date());
+    if (neu === mode) return;
+    var vorher = mode; mode = neu;
+    $("dim").style.opacity = mode === "gedimmt" ? CONFIG.dimmstaerke : 0;
+    $("off").style.opacity = mode === "aus" ? 1 : 0;
+    $("info").style.visibility = mode === "aus" ? "hidden" : "visible";
+    if (mode === "aus") {
+      clearTimeout(timer);
+      setTimeout(function () { if (mode === "aus" && current) { aufraeumen(current); current = null; } }, 21000);
+    } else if (vorher === "aus" || vorher === null || !current) {
+      zeige();
+    }
+  }
+
+  /* =================== Uhr & Wetter =================== */
+  function uhr() {
+    if (!CONFIG.uhr) { $("clock").style.display = $("date").style.display = "none"; return; }
+    var d = new Date();
+    $("clock").textContent = hhmm(d.getHours() * 60 + d.getMinutes());
+    $("date").textContent = d.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" });
+  }
+  var WETTER = [[0, "☀️", "klar"], [1, "🌤️", "heiter"], [2, "⛅", "wolkig"],
+    [3, "☁️", "bedeckt"], [48, "🌫️", "Nebel"], [57, "🌦️", "Niesel"],
+    [67, "🌧️", "Regen"], [77, "🌨️", "Schnee"], [82, "🌧️", "Schauer"],
+    [86, "🌨️", "Schneeschauer"], [99, "⛈️", "Gewitter"]];
+  function wetter() {
+    if (!CONFIG.wetter) return;
+    fetch("https://api.open-meteo.com/v1/forecast?latitude=" + CONFIG.ort.breite + "&longitude=" + CONFIG.ort.laenge +
+      "&current=temperature_2m,weather_code,is_day&timezone=Europe%2FBerlin")
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var c = j.current, code = c.weather_code, e = WETTER[WETTER.length - 1];
+        for (var i = 0; i < WETTER.length; i++) if (code <= WETTER[i][0]) { e = WETTER[i]; break; }
+        var icon = (code <= 1 && !c.is_day) ? "🌙" : e[1];
+        $("weather").textContent = icon + " " + Math.round(c.temperature_2m) + "°  " + e[2];
+      }).catch(function () { $("weather").textContent = ""; });
+  }
+
+  /* =================== Einrichtungs-Seite =================== */
+  function status(t) { $("status").textContent = t || ""; }
+  function zeigeHeute() {
+    var d = new Date(), p = tagesplan(d), su = sonnenuntergang(d);
+    var morgen = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12);
+    var grund = !p.lang ? "normaler Abend" :
+      (morgen.getDay() === 0 || morgen.getDay() === 6 ? "langer Abend (morgen ist Wochenende)" :
+        inFerien(ymd(morgen)) ? "langer Abend (morgen sind Ferien)" : "langer Abend (morgen ist Feiertag)");
+    $("heute").innerHTML =
+      "Ein: <b>" + hhmm(p.an) + "</b> &nbsp;·&nbsp; Gedimmt ab: <b>" + (p.dimmen < p.aus ? hhmm(p.dimmen) : "–") + "</b>" +
+      " &nbsp;·&nbsp; Aus: <b>" + hhmm(p.aus) + "</b><br>" +
+      "Sonnenuntergang Darmstadt: " + hhmm(su) + " &nbsp;·&nbsp; " + grund + "<br>" +
+      "Fotos insgesamt: " + liste.length;
+  }
+  function zeigeThumbs() {
+    return alleFotos().then(function (fotos) {
+      var box = $("thumbs"), alt = box.querySelectorAll("img");
+      for (var i = 0; i < alt.length; i++) URL.revokeObjectURL(alt[i].src);
+      box.innerHTML = "";
+      fotos.forEach(function (f) {
+        var d = document.createElement("div"), im = new Image(), b = document.createElement("button");
+        d.className = "th";
+        im.src = URL.createObjectURL(new Blob([f.thumb], { type: "image/jpeg" }));
+        b.textContent = "×";
+        b.onclick = function () {
+          tx("readwrite", function (st) { st.delete(f.id); }).then(aktualisiereListe).then(zeigeThumbs);
+        };
+        d.appendChild(im); d.appendChild(b); box.appendChild(d);
+      });
+      zeigeHeute();
+    });
+  }
+  function panelAuf() {
+    if (panelOffen) return;
+    panelOffen = true;
+    clearTimeout(timer);
+    $("panel").style.display = "block";
+    status("");
+    zeigeThumbs();
+  }
+  function panelZu() {
+    panelOffen = false;
+    $("panel").style.display = "none";
+    var box = $("thumbs"), alt = box.querySelectorAll("img");
+    for (var i = 0; i < alt.length; i++) URL.revokeObjectURL(alt[i].src);
+    box.innerHTML = "";
+    mode = null; pruefeZeitplan();
+    if (!current && mode !== "aus") zeige();
+    lastChange = Date.now();
+  }
+  $("hinzu").onclick = function () { $("datei").click(); };
+  $("datei").onchange = function (e) { var f = e.target.files; if (f && f.length) importieren(f).then(function () { e.target.value = ""; }); };
+  $("alleweg").onclick = function () {
+    if (!confirm("Wirklich alle Fotos von diesem iPad-Bilderrahmen löschen?")) return;
+    tx("readwrite", function (st) { st.clear(); }).then(aktualisiereListe).then(zeigeThumbs);
+  };
+  $("zu").onclick = panelZu;
+  var vb = document.querySelectorAll("[data-v]");
+  for (var i = 0; i < vb.length; i++) vb[i].onclick = function () { vorschau = this.getAttribute("data-v"); panelZu(); };
+
+  // 2 Sekunden drücken öffnet die Einrichtung
+  var lp = null;
+  function lpStart(e) { if (panelOffen) return; clearTimeout(lp); lp = setTimeout(panelAuf, 2000); }
+  function lpStop() { clearTimeout(lp); }
+  stage.addEventListener("touchstart", lpStart, { passive: true });
+  stage.addEventListener("touchend", lpStop); stage.addEventListener("touchmove", lpStop, { passive: true });
+  stage.addEventListener("mousedown", lpStart); stage.addEventListener("mouseup", lpStop);
+  document.addEventListener("touchstart", function (e) { if (!panelOffen && e.target === document.body) lpStart(); }, { passive: true });
+  ["dim", "off", "msg", "info"].forEach(function (id) { $(id).style.pointerEvents = "none"; });
+
+  /* =================== Start & Wartung =================== */
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  }
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+
+  pruefeZeitplan();
+  aktualisiereListe();
+  uhr(); wetter();
+  setInterval(uhr, 10000);
+  setInterval(function () { if (!panelOffen) pruefeZeitplan(); }, 20000);
+  setInterval(wetter, 30 * 60000);
+  setInterval(function () { if (!panelOffen) aktualisiereListe(); }, 60 * 60000);
+
+  setInterval(function () {
+    if (!panelOffen && mode !== "aus" && liste.length && Date.now() - lastChange > Math.max(CONFIG.anzeigedauer, 60) * 4000) location.reload();
+  }, 60000);
+  setInterval(function () {
+    var d = new Date();
+    if (!panelOffen && d.getHours() === 4 && d.getMinutes() < 2 && performance.now() > 5 * 60000) location.reload();
+  }, 60000);
+
+  // Für Tests
+  window.__rahmen = { tagesplan: tagesplan, sonnenuntergang: sonnenuntergang, freierTag: freierTag, hhmm: hhmm };
+})();
+</script>
+</body>
+</html>
