@@ -89,6 +89,21 @@
   .wx-bar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, #6fb6ff, #ffc46b); }
   .wx-tag .r { font-size: 1.9vmin; color: #8fc3ff; margin-top: .4vh; }
   .wx-tag .w { font-size: 1.8vmin; color: #9aa6b5; }
+  #pin { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 19; background: rgb(10,12,16); color: #fff;
+    display: none; flex-direction: column; align-items: center; justify-content: center; }
+  #pin.offen { display: flex; }
+  .pin-titel { font-size: 3.2vmin; margin-bottom: 2.4vh; }
+  .pin-dots span { display: inline-block; width: 2.2vmin; height: 2.2vmin; border-radius: 50%; border: 2px solid #fff; margin: 0 1.2vmin; }
+  .pin-dots span.voll { background: #fff; }
+  .pin-dots.falsch { -webkit-animation: wackeln .4s; animation: wackeln .4s; }
+  @-webkit-keyframes wackeln { 0%,100% { -webkit-transform: translateX(0); } 25%,75% { -webkit-transform: translateX(-12px); } 50% { -webkit-transform: translateX(12px); } }
+  @keyframes wackeln { 0%,100% { transform: translateX(0); } 25%,75% { transform: translateX(-12px); } 50% { transform: translateX(12px); } }
+  .pin-msg { height: 3vh; margin: 1.4vh 0; font-size: 2.2vmin; color: #ff9a8a; }
+  .pin-grid { width: 42vmin; display: flex; flex-wrap: wrap; justify-content: space-between; }
+  .pin-grid button { width: 11.5vmin; height: 11.5vmin; margin: 1.2vmin 0; border-radius: 50%; border: 0; background: rgba(255,255,255,.14);
+    color: #fff; font-size: 4.6vmin; font-family: inherit; }
+  .pin-grid button.leer { background: transparent; }
+  .pin-abbr { margin-top: 2.4vh; background: none; border: 0; color: #9aa6b5; font-size: 2.6vmin; font-family: inherit; }
   .wx-fuss { margin-top: auto; padding-top: 1.2vh; font-size: 1.6vmin; color: #6f7a88; display: flex; justify-content: space-between; }
 </style>
 </head>
@@ -96,6 +111,10 @@
 <div id="stage"></div>
 <div id="info"><div id="clock"></div><div id="date"></div><div id="weather"></div></div>
 <div id="wx"></div>
+<div id="pin"><div class="pin-titel">PIN eingeben</div>
+  <div class="pin-dots" id="pindots"><span></span><span></span><span></span><span></span></div>
+  <div class="pin-msg" id="pinmsg"></div><div class="pin-grid" id="pingrid"></div>
+  <button class="pin-abbr" id="pinabbr">Abbrechen</button></div>
 <div id="dim"></div>
 <div id="off"></div>
 <div id="msg"></div>
@@ -568,7 +587,7 @@ var CONFIG = {
   }
 
   function wetterAuf(von) {
-    if (wxOffen || panelOffen || mode === "aus") return;
+    if (wxOffen || panelOffen || pinOffen || mode === "aus") return;
     var el = $("wx");
     if (Date.now() - wxZeit > 15 * 60000) wetter();
     wetterZeichnen();
@@ -651,9 +670,52 @@ var CONFIG = {
   var vb = document.querySelectorAll("[data-v]");
   for (var i = 0; i < vb.length; i++) vb[i].onclick = function () { vorschau = this.getAttribute("data-v"); panelZu(); };
 
-  // 2 Sekunden drücken öffnet die Einrichtung
+  // PIN-Abfrage vor der Einrichtung (nur ein Schutz gegen versehentliches Ändern, keine echte Sicherheit)
+  var PIN_PRUEFWERT = "gtoize", pinOffen = false, pinEingabe = "", pinFehler = 0, pinSperreBis = 0, pinTimer = null;
+  function pinHash(s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); }
+  (function () {
+    var g = $("pingrid"), tasten = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"];
+    tasten.forEach(function (t) {
+      var b = document.createElement("button");
+      b.textContent = t; if (!t) b.className = "leer";
+      b.onclick = function () { if (t) pinTaste(t); };
+      g.appendChild(b);
+    });
+  })();
+  function pinPunkte() {
+    var s = $("pindots").children;
+    for (var i = 0; i < s.length; i++) s[i].className = i < pinEingabe.length ? "voll" : "";
+  }
+  function pinAuf() {
+    if (panelOffen || pinOffen) return;
+    wetterZu();
+    pinOffen = true; pinEingabe = ""; pinPunkte();
+    $("pinmsg").textContent = Date.now() < pinSperreBis ? "Zu viele Versuche – bitte kurz warten" : "";
+    $("pin").className = "offen";
+    clearTimeout(pinTimer); pinTimer = setTimeout(pinZu, 30000);
+  }
+  function pinZu() { pinOffen = false; pinEingabe = ""; $("pin").className = ""; clearTimeout(pinTimer); }
+  function pinTaste(t) {
+    clearTimeout(pinTimer); pinTimer = setTimeout(pinZu, 30000);
+    if (Date.now() < pinSperreBis) { $("pinmsg").textContent = "Zu viele Versuche – noch " + Math.ceil((pinSperreBis - Date.now()) / 1000) + " s warten"; return; }
+    if (t === "⌫") { pinEingabe = pinEingabe.slice(0, -1); pinPunkte(); return; }
+    if (pinEingabe.length >= 4) return;
+    pinEingabe += t; pinPunkte();
+    if (pinEingabe.length < 4) return;
+    if (pinHash("bilderrahmen-darmstadt:" + pinEingabe) === PIN_PRUEFWERT) {
+      pinFehler = 0; pinZu(); panelAuf(); return;
+    }
+    pinFehler++;
+    var d = $("pindots"); d.className = "pin-dots"; void d.offsetWidth; d.className = "pin-dots falsch";
+    $("pinmsg").textContent = "Falsche PIN";
+    if (pinFehler >= 3) { pinFehler = 0; pinSperreBis = Date.now() + 60000; $("pinmsg").textContent = "Zu viele Versuche – 1 Minute warten"; }
+    setTimeout(function () { pinEingabe = ""; pinPunkte(); }, 400);
+  }
+  $("pinabbr").onclick = pinZu;
+
+  // 2 Sekunden drücken öffnet die PIN-Abfrage, danach die Einrichtung
   var lp = null;
-  function lpStart(e) { if (panelOffen) return; clearTimeout(lp); lp = setTimeout(panelAuf, 2000); }
+  function lpStart(e) { if (panelOffen || pinOffen) return; clearTimeout(lp); lp = setTimeout(pinAuf, 2000); }
   function lpStop() { clearTimeout(lp); }
   stage.addEventListener("touchstart", lpStart, { passive: true });
   stage.addEventListener("touchend", lpStop); stage.addEventListener("touchmove", lpStop, { passive: true });
@@ -664,7 +726,7 @@ var CONFIG = {
   // Nach oben oder unten wischen: Wetter-Ansicht öffnen bzw. schließen
   var wisch = null;
   document.addEventListener("touchstart", function (e) {
-    if (panelOffen || e.touches.length !== 1) { wisch = null; return; }
+    if (panelOffen || pinOffen || e.touches.length !== 1) { wisch = null; return; }
     wisch = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
   }, { passive: true });
   document.addEventListener("touchmove", function (e) { if (!panelOffen) e.preventDefault(); }, { passive: false });
@@ -676,7 +738,7 @@ var CONFIG = {
   }, { passive: true });
   var radSperre = 0;
   document.addEventListener("wheel", function (e) {
-    if (panelOffen || Math.abs(e.deltaY) < 20 || Date.now() - radSperre < 800) return;
+    if (panelOffen || pinOffen || Math.abs(e.deltaY) < 20 || Date.now() - radSperre < 800) return;
     radSperre = Date.now(); wischen(e.deltaY > 0 ? "hoch" : "runter");
   }, { passive: true });
   $("wx").addEventListener("touchstart", function () { clearTimeout(wxTimer); wxTimer = setTimeout(function () { wetterZu(); }, 90000); }, { passive: true });
